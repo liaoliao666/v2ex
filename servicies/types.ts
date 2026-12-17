@@ -84,6 +84,7 @@ export interface Reply {
   id: number
   no: number
   content: string
+  text?: string
   parsed_content?: string
   created: string
   member: {
@@ -95,16 +96,18 @@ export interface Reply {
   mod?: boolean
   op?: boolean
   pro?: boolean
-  is_first_reply?: boolean
-  is_last_reply?: boolean
   has_related_replies?: boolean
-  reply_level: number
-  is_merged?: boolean
-  reply_connectors?: boolean[]
-  reply_ancestor_ids?: number[]
-  reply_has_nested_children?: boolean
-  reply_has_merged_children?: boolean
-  children: Reply[]
+  parent_id?: number
+  references?: ReplyQuote[]
+}
+
+export interface ReplyQuote {
+  id?: number
+  no?: number
+  username: string
+  content?: string
+  text?: string
+  earlier?: ReplyQuote[]
 }
 
 export interface Topic {

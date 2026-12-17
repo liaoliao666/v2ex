@@ -10,7 +10,6 @@ import { TabBar, TabView } from 'react-native-tab-view'
 import NavBar from '@/components/NavBar'
 import { LineSeparator } from '@/components/Separator'
 import StyledActivityIndicator from '@/components/StyledActivityIndicator'
-import StyledButton from '@/components/StyledButton'
 import StyledImage from '@/components/StyledImage'
 import ReplyItem from '@/components/topic/ReplyItem'
 import { colorSchemeAtom } from '@/jotai/themeAtom'
@@ -53,7 +52,6 @@ export default function RelatedRepliesScreen() {
       title: string
       avatar?: string
       data: RelatedReply[]
-      relatedData: RelatedReply[]
     }[]
 
     replyAtNameList.forEach(atName => {
@@ -61,7 +59,6 @@ export default function RelatedRepliesScreen() {
         key: atName,
         title: atName,
         data: [],
-        relatedData: [],
       }
 
       flatedData.forEach(reply => {
@@ -77,9 +74,6 @@ export default function RelatedRepliesScreen() {
             related,
           } as const
 
-          if (related) {
-            result.relatedData.push(item)
-          }
           result.data.push(item)
         } else if (reply.member.username === atName) {
           result.avatar = reply.member.avatar
@@ -91,9 +85,6 @@ export default function RelatedRepliesScreen() {
             related,
           } as const
 
-          if (related) {
-            result.relatedData.push(item)
-          }
           result.data.push(item)
         }
       })
@@ -104,8 +95,6 @@ export default function RelatedRepliesScreen() {
     })
     return results
   }, [flatedData, replyId])
-
-  const [isSmartMode, setIsSmartMode] = useState<boolean>(true)
 
   const colorScheme = useAtomValue(colorSchemeAtom)
 
@@ -125,19 +114,6 @@ export default function RelatedRepliesScreen() {
       <NavBar
         title="评论回复"
         hideSafeTop
-        right={
-          currentRoute.data.length !== currentRoute.relatedData.length && (
-            <StyledButton
-              shape="rounded"
-              ghost={!isSmartMode}
-              onPress={() => {
-                setIsSmartMode(!isSmartMode)
-              }}
-            >
-              智能模式
-            </StyledButton>
-          )
-        }
         style={
           isSingleRoute
             ? tw`border-[${colors.divider}] border-b border-solid`
@@ -145,11 +121,7 @@ export default function RelatedRepliesScreen() {
         }
       />
 
-      {isSingleRoute && (
-        <Replies
-          replies={isSmartMode ? currentRoute.relatedData : currentRoute.data}
-        />
-      )}
+      {isSingleRoute && <Replies replies={currentRoute?.data || []} />}
 
       {!isSingleRoute && (
         <TabView
@@ -166,9 +138,7 @@ export default function RelatedRepliesScreen() {
               return <View />
             }
 
-            return (
-              <Replies replies={isSmartMode ? route.relatedData : route.data} />
-            )
+            return <Replies replies={route.data} />
           }}
           onIndexChange={setIndex}
           initialLayout={{ width: layout.width }}

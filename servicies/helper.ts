@@ -7,6 +7,7 @@ import { RecentTopic } from '@/jotai/recentTopicsAtom'
 import { store } from '@/jotai/store'
 import { getURLSearchParams } from '@/utils/url'
 
+import { parseReplies } from './parseReplies'
 import { Member, Node, Profile, Reply, Topic, Xna } from './types'
 
 export function getNextPageParam(data: { page: number; last_page: number }) {
@@ -239,37 +240,15 @@ export function parseTopic($: CheerioAPI): Omit<Topic, 'id'> {
       ),
       0
     ),
-    replies: $('#Main .cell[id^=r_]')
-      .map((i, reply) => {
-        const $reply = $(reply)
-        const id = Number($reply.attr('id')?.replace('r_', '').trim())
-        const $replyAvatar = $reply.find('.avatar')
-        const replyContent = $reply.find('.reply_content').html()!
-        const parsedImage = parseImage(replyContent)
-
-        return {
-          member: {
-            username: $replyAvatar.attr('alt')!,
-            avatar: $replyAvatar.attr('src')!,
-          },
-          id,
-          no: +$reply.find('.no').text(),
-          created: $reply.find('.ago').text().trim(),
-          content: replyContent,
-          parsed_content: parsedImage
-            ? parseBase64Text(parsedImage) || parsedImage
-            : parseBase64Text(replyContent),
-          thanks: parseInt($reply.find('.small.fade').text() || '0', 10),
-          thanked: !!$reply.find('.thanked').length,
-          op: !!$reply.find('.badge.op').length,
-          mod: !!$reply.find('.badge.mod').length,
-          pro: !!$reply.find('.badge.pro').length,
-          has_related_replies: !!RegExp('<a href="/member/(.*?)">').exec(
-            replyContent
-          ),
-        } as Reply
-      })
-      .get(),
+    replies: parseReplies($).map(reply => {
+      const parsedImage = parseImage(reply.content)
+      return {
+        ...reply,
+        parsed_content: parsedImage
+          ? parseBase64Text(parsedImage) || parsedImage
+          : parseBase64Text(reply.content),
+      }
+    }),
   }
 }
 

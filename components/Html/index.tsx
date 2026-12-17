@@ -199,6 +199,7 @@ function Html({
       <RenderHtml
         systemFonts={systemFonts}
         baseStyle={tw`text-[${colors.foreground}] ${fontSize.medium}`}
+        {...mergedProps}
         tagsStyles={{
           h1: tw`${fontSize.xxlarge} pb-1.5 border-b border-solid border-[${colors.divider}]`,
           h2: tw`${fontSize.xlarge} pb-1.5 border-b border-solid border-[${colors.divider}]`,
@@ -215,7 +216,6 @@ function Html({
           ...mergedProps.tagsStyles,
         }}
         contentWidth={measuredContentWidth ?? screenWidth - paddingX}
-        {...mergedProps}
         renderers={{
           a: TextRenderer,
           pre: CodeRenderer,

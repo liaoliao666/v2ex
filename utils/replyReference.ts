@@ -53,14 +53,3 @@ export function getAtNameList(replyContent: string) {
     getReplyReferences(replyContent).map(reference => reference.username)
   )
 }
-
-export function hasExplicitReplyReference(
-  replyContent: string,
-  username: string,
-  replyNo: number
-) {
-  return getReplyReferences(replyContent).some(
-    reference =>
-      reference.replyNo === replyNo && reference.username === username
-  )
-}

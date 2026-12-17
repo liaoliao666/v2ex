@@ -1,3 +1,4 @@
+import { useActionSheet } from '@expo/react-native-action-sheet'
 import { Entypo, Feather } from '@expo/vector-icons'
 import { RouteProp, useRoute } from '@react-navigation/native'
 import { FlashList, FlashListRef } from '@shopify/flash-list'
@@ -8,15 +9,16 @@ import {
   memo,
   startTransition,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
 import {
   Animated,
-  LayoutChangeEvent,
   ListRenderItem,
   Pressable,
+  ScrollView,
   Text,
   TouchableOpacity,
   View,
@@ -24,7 +26,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Toast from 'react-native-toast-message'
 
+import BottomSheet from '@/components/BottomSheet'
 import Empty from '@/components/Empty'
+import Html from '@/components/Html'
 import IconButton from '@/components/IconButton'
 import NavBar, { useNavBarHeight } from '@/components/NavBar'
 import {
@@ -46,77 +50,33 @@ import TopicInfo, {
   ThankTopic,
   VoteButton,
 } from '@/components/topic/TopicInfo'
-import { RepliesMode, repliesModeAtom } from '@/jotai/repliesMode'
+import {
+  RepliesMode,
+  repliesModeAtom,
+  replyThreadStyleAtom,
+} from '@/jotai/repliesMode'
+import { store } from '@/jotai/store'
 import { colorSchemeAtom } from '@/jotai/themeAtom'
 import { uiAtom } from '@/jotai/uiAtom'
 import { navigation } from '@/navigation/navigationRef'
-import { Reply, Topic, k } from '@/servicies'
+import { Reply, ReplyQuote, Topic, k } from '@/servicies'
 import { RootStackParamList } from '@/types'
 import { isSelf } from '@/utils/authentication'
 import { queryClient } from '@/utils/query'
 import {
-  getReplyReferences,
-  hasExplicitReplyReference,
-} from '@/utils/replyReference'
+  REPLY_THREAD_STYLES,
+  ReplyThreadStyle,
+  ThreadReply,
+  buildReplyThreads,
+} from '@/utils/replyThreads'
 import { BizError } from '@/utils/request'
 import tw from '@/utils/tw'
+import { getBaseURL, openURL } from '@/utils/url'
 import useMount from '@/utils/useMount'
 import { useRefreshByUser } from '@/utils/useRefreshByUser'
+import { useScreenWidth } from '@/utils/useScreenWidth'
 
-type ReplyListEntry = {
-  reply: Reply
-  collapsed: boolean
-}
-
-function areArrayValuesEqual<T>(a: T[] | undefined, b: T[] | undefined) {
-  if (a === b) return true
-  if (!a || !b) return false
-  if (a.length !== b.length) return false
-
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
-
-  return true
-}
-
-function areReplyChildrenEqual(a: Reply[] | undefined, b: Reply[] | undefined) {
-  if (a === b) return true
-  if (!a || !b) return false
-  if (a.length !== b.length) return false
-
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id) return false
-  }
-
-  return true
-}
-
-function areReplyListFieldsEqual(a: Reply, b: Reply) {
-  return (
-    a.id === b.id &&
-    a.no === b.no &&
-    a.content === b.content &&
-    a.parsed_content === b.parsed_content &&
-    a.created === b.created &&
-    a.member.username === b.member.username &&
-    a.member.avatar === b.member.avatar &&
-    a.thanks === b.thanks &&
-    a.thanked === b.thanked &&
-    a.mod === b.mod &&
-    a.op === b.op &&
-    a.is_first_reply === b.is_first_reply &&
-    a.is_last_reply === b.is_last_reply &&
-    a.has_related_replies === b.has_related_replies &&
-    a.reply_level === b.reply_level &&
-    a.is_merged === b.is_merged &&
-    a.reply_has_nested_children === b.reply_has_nested_children &&
-    a.reply_has_merged_children === b.reply_has_merged_children &&
-    areArrayValuesEqual(a.reply_connectors, b.reply_connectors) &&
-    areArrayValuesEqual(a.reply_ancestor_ids, b.reply_ancestor_ids) &&
-    areReplyChildrenEqual(a.children, b.children)
-  )
-}
+type ReplyListEntry = ThreadReply & { collapsed: boolean }
 
 const REPLY_LIST_PERFORMANCE_PROPS = {
   initialNumToRender: 6,
@@ -127,110 +87,12 @@ const REPLY_LIST_PERFORMANCE_PROPS = {
 
 const REPLY_MODE_OPTIONS = [
   { label: '默认', value: 'default' },
-  { label: '智能', value: 'smart' },
   { label: '最新', value: 'reverse' },
 ] as {
   label: string
-  value: RepliesMode | 'reverse'
+  value: RepliesMode
 }[]
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as any
-
-type TopicReplyListItemProps = {
-  item: ReplyListEntry
-  topicId: number
-  once?: string
-  hightlight?: boolean
-  highlightedCollapseReplyId?: number
-  collapsibleReplyIds: Set<number>
-  showNestedReply: boolean
-  showLegacyUi: boolean
-  onToggleCollapse: (replyId: number) => void
-  onToggleCollapsePressIn: (replyId: number) => void
-  onToggleCollapsePressOut: () => void
-  onReply: (username: string, replyNo?: number) => void
-  onLayout: (event: LayoutChangeEvent) => void
-}
-
-const TopicReplyListItem = memo(
-  function TopicReplyListItem({
-    item,
-    topicId,
-    once,
-    hightlight,
-    highlightedCollapseReplyId,
-    collapsibleReplyIds,
-    showNestedReply,
-    showLegacyUi,
-    onToggleCollapse,
-    onToggleCollapsePressIn,
-    onToggleCollapsePressOut,
-    onReply,
-    onLayout,
-  }: TopicReplyListItemProps) {
-    const { reply, collapsed } = item
-    const canToggleReplyTree =
-      reply.reply_has_nested_children || reply.reply_has_merged_children
-    const handleToggleCollapse = useCallback(() => {
-      onToggleCollapse(reply.id)
-    }, [onToggleCollapse, reply.id])
-    const handleToggleCollapsePressIn = useCallback(() => {
-      onToggleCollapsePressIn(reply.id)
-    }, [onToggleCollapsePressIn, reply.id])
-
-    return (
-      <ReplyItem
-        reply={reply}
-        topicId={topicId}
-        once={once}
-        hightlight={hightlight}
-        showNestedReply={showNestedReply}
-        showLegacyUi={showLegacyUi}
-        collapsed={collapsed}
-        highlightedCollapseReplyId={highlightedCollapseReplyId}
-        collapsibleReplyIds={collapsibleReplyIds}
-        onToggleLineCollapse={showNestedReply ? onToggleCollapse : undefined}
-        onToggleLineCollapsePressIn={
-          showNestedReply ? onToggleCollapsePressIn : undefined
-        }
-        onToggleLineCollapsePressOut={
-          showNestedReply ? onToggleCollapsePressOut : undefined
-        }
-        onToggleCollapse={
-          showNestedReply && canToggleReplyTree
-            ? handleToggleCollapse
-            : undefined
-        }
-        onToggleCollapsePressIn={
-          showNestedReply && canToggleReplyTree
-            ? handleToggleCollapsePressIn
-            : undefined
-        }
-        onToggleCollapsePressOut={
-          showNestedReply && canToggleReplyTree
-            ? onToggleCollapsePressOut
-            : undefined
-        }
-        onReply={onReply}
-        onLayout={onLayout}
-      />
-    )
-  },
-  (prev, next) =>
-    prev.item.reply === next.item.reply &&
-    prev.item.collapsed === next.item.collapsed &&
-    prev.topicId === next.topicId &&
-    prev.once === next.once &&
-    prev.hightlight === next.hightlight &&
-    prev.highlightedCollapseReplyId === next.highlightedCollapseReplyId &&
-    prev.collapsibleReplyIds === next.collapsibleReplyIds &&
-    prev.showNestedReply === next.showNestedReply &&
-    prev.showLegacyUi === next.showLegacyUi &&
-    prev.onToggleCollapse === next.onToggleCollapse &&
-    prev.onToggleCollapsePressIn === next.onToggleCollapsePressIn &&
-    prev.onToggleCollapsePressOut === next.onToggleCollapsePressOut &&
-    prev.onReply === next.onReply &&
-    prev.onLayout === next.onLayout
-)
 
 function keyExtractor(item: ReplyListEntry) {
   return String(item.reply.id)
@@ -242,21 +104,23 @@ const TopicDetailHeader = memo(function TopicDetailHeader({
   showLoading,
   onAppend,
   onOrderByChange,
+  threadStyle,
+  onThreadStyleChange,
 }: {
   topic: Topic
-  orderBy: RepliesMode | 'reverse'
+  orderBy: RepliesMode
   showLoading: boolean
+  threadStyle: ReplyThreadStyle
+  onThreadStyleChange: () => void
   onAppend: () => void
-  onOrderByChange: (value: RepliesMode | 'reverse') => void
+  onOrderByChange: (value: RepliesMode) => void
 }) {
   const { colors, fontSize } = useAtomValue(uiAtom)
 
   return (
     <TopicInfo topic={topic} onAppend={onAppend}>
       <View
-        style={tw.style(
-          `flex-row items-center pt-3 mt-2 border-t border-solid border-[${colors.divider}]`
-        )}
+        style={tw`flex-row items-center pt-3 mt-2 border-t border-solid border-[${colors.divider}]`}
       >
         <Text style={tw`text-[${colors.foreground}] ${fontSize.medium}`}>
           全部回复
@@ -264,9 +128,22 @@ const TopicDetailHeader = memo(function TopicDetailHeader({
         {showLoading && (
           <StyledActivityIndicator size="small" style={tw`ml-2`} />
         )}
-
+        <Pressable
+          onPress={onThreadStyleChange}
+          accessibilityRole="button"
+          accessibilityLabel="选择楼中楼显示方式"
+          hitSlop={8}
+          style={tw`ml-auto mr-2`}
+        >
+          <Text style={tw`${fontSize.small} text-[${colors.primary}]`}>
+            {
+              REPLY_THREAD_STYLES.find(item => item.value === threadStyle)
+                ?.label
+            }{' '}
+            ▾
+          </Text>
+        </Pressable>
         <RadioButtonGroup
-          style={tw`ml-auto`}
           options={REPLY_MODE_OPTIONS}
           value={orderBy}
           onChange={onOrderByChange}
@@ -363,17 +240,15 @@ function TopicDetailScreen() {
 
   useMount(() => {
     if (hasNextPage) {
-      if (orderBy === 'smart' && topic.last_page - topic.page <= 2) {
-        fetchAllPages()
-      } else {
-        fetchNextPage()
-      }
+      fetchNextPage()
     }
   })
 
   const { isRefetchingByUser, refetchByUser } = useRefreshByUser(refetch)
   const [repliesMode = 'default', setRepliesMode] = useAtom(repliesModeAtom)
-  const [orderBy, setOrderBy] = useState<RepliesMode | 'reverse'>(repliesMode)
+  const [orderBy, setOrderBy] = useState<RepliesMode>(
+    repliesMode === 'reverse' ? 'reverse' : 'default'
+  )
   const rawReplies = useMemo(() => {
     const seenReplyIds = new Set<number>()
     const replies: Reply[] = []
@@ -389,663 +264,75 @@ function TopicDetailScreen() {
 
     return replies
   }, [data?.pages])
-  const flatedReplyCacheRef = useRef(new Map<string, Reply>())
-  const flatedData = useMemo(() => {
-    const rawList = rawReplies
-    let _flatedData: Reply[] = []
-
-    if (orderBy === 'smart') {
-      const ascList = rawList
-      const replyMap = new Map<number, Reply>()
-      const parentMap = new Map<number, number>()
-      ascList.forEach(reply => {
-        replyMap.set(reply.id, {
-          ...reply,
-          children: [],
-          reply_level: 0,
-          is_merged: false,
-          is_last_reply: false,
-          reply_ancestor_ids: [],
-          reply_connectors: [],
-          reply_has_nested_children: false,
-          reply_has_merged_children: false,
-        })
-      })
-      const latestReplyIndexByName = new Map<string, number>()
-      const replyIndexByNo = new Map<number, number>()
-
-      function hasReplyAncestor(replyId: number, ancestorId: number) {
-        let parentId = parentMap.get(replyId)
-
-        while (parentId !== undefined) {
-          if (parentId === ancestorId) return true
-          parentId = parentMap.get(parentId)
-        }
-
-        return false
-      }
-
-      function replyMentionsUsername(reply: Reply, username: string) {
-        return getReplyReferences(reply.content).some(
-          reference => reference.username === username
-        )
-      }
-
-      function branchMentionsUsername(
-        replyId: number,
-        ancestorId: number,
-        username: string
-      ) {
-        let currentId: number | undefined = replyId
-
-        while (currentId !== undefined && currentId !== ancestorId) {
-          const currentReply = replyMap.get(currentId)
-          if (!currentReply) return false
-
-          if (
-            currentReply.member.username === username ||
-            replyMentionsUsername(currentReply, username)
-          ) {
-            return true
-          }
-
-          currentId = parentMap.get(currentId)
-        }
-
-        return false
-      }
-
-      function getFirstReferenceReplyInBranch(
-        replyId: number,
-        referenceUsername: string
-      ) {
-        let currentId: number | undefined = replyId
-        let firstReferenceReply: Reply | undefined
-
-        while (currentId !== undefined) {
-          const currentReply = replyMap.get(currentId)
-          if (!currentReply) return firstReferenceReply
-
-          if (replyMentionsUsername(currentReply, referenceUsername)) {
-            firstReferenceReply = currentReply
-          }
-
-          currentId = parentMap.get(currentId)
-        }
-
-        return firstReferenceReply
-      }
-
-      function getSameReferenceParent(
-        reply: Reply,
-        referenceUsername: string,
-        candidate: { index: number; reply: Reply }
-      ) {
-        const referenceReply = getFirstReferenceReplyInBranch(
-          candidate.reply.id,
-          referenceUsername
-        )
-        if (!referenceReply) return candidate.reply
-
-        if (referenceReply.member.username === reply.member.username) {
-          return candidate.reply
-        }
-
-        const referenceParentId = parentMap.get(referenceReply.id)
-        if (referenceParentId === undefined) return candidate.reply
-
-        const referenceParent = replyMap.get(referenceParentId)
-        if (
-          !referenceParent ||
-          referenceParent.member.username !== referenceUsername
-        ) {
-          return candidate.reply
-        }
-
-        if (
-          candidate.reply.id !== referenceParent.id &&
-          !hasReplyAncestor(candidate.reply.id, referenceParent.id)
-        ) {
-          return candidate.reply
-        }
-
-        if (
-          branchMentionsUsername(
-            candidate.reply.id,
-            referenceParent.id,
-            reply.member.username
-          )
-        ) {
-          return candidate.reply
-        }
-
-        return referenceParent
-      }
-
-      function getParentReply(reply: Reply, replyIndex: number) {
-        let latestExternalCandidate: { index: number; reply: Reply } | undefined
-        let latestCandidate: { index: number; reply: Reply } | undefined
-
-        for (const reference of getReplyReferences(reply.content)) {
-          const parentIndex =
-            reference.replyNo === undefined
-              ? latestReplyIndexByName.get(reference.username)
-              : replyIndexByNo.get(reference.replyNo)
-
-          if (parentIndex === undefined || parentIndex >= replyIndex) {
-            continue
-          }
-
-          const candidate = {
-            index: parentIndex,
-            reply: replyMap.get(ascList[parentIndex].id)!,
-          }
-
-          if (
-            reference.replyNo !== undefined &&
-            candidate.reply.member.username !== reference.username
-          ) {
-            continue
-          }
-
-          if (reference.replyNo !== undefined) {
-            return { reply: candidate.reply, isExplicit: true }
-          }
-
-          candidate.reply = getSameReferenceParent(
-            reply,
-            reference.username,
-            candidate
-          )
-
-          if (!latestCandidate || candidate.index > latestCandidate.index) {
-            latestCandidate = candidate
-          }
-
-          if (
-            candidate.reply.member.username !== reply.member.username &&
-            (!latestExternalCandidate ||
-              candidate.index > latestExternalCandidate.index)
-          ) {
-            latestExternalCandidate = candidate
-          }
-        }
-
-        let parent = (latestExternalCandidate || latestCandidate)?.reply
-        if (!parent) return
-
-        while (parent.member.username === reply.member.username) {
-          const parentId = parentMap.get(parent.id)
-          if (parentId === undefined) return
-          parent = replyMap.get(parentId)!
-        }
-
-        return parent.id === reply.id
-          ? undefined
-          : { reply: parent, isExplicit: false }
-      }
-
-      function getContinuationParent(
-        reply: Reply,
-        replyIndex: number,
-        parent: Reply
-      ) {
-        if (replyIndex === 0) return parent
-
-        for (let i = replyIndex - 1; i >= 0; i--) {
-          const previousReply = replyMap.get(ascList[i].id)
-          if (!previousReply) continue
-
-          if (previousReply.member.username !== reply.member.username) {
-            continue
-          }
-
-          if (hasReplyAncestor(previousReply.id, parent.id)) {
-            return previousReply
-          }
-        }
-
-        return parent
-      }
-
-      for (let i = 0; i < ascList.length; i++) {
-        const reply = ascList[i]
-        const child = replyMap.get(reply.id)!
-        const parent = getParentReply(reply, i)
-        const resolvedParent = parent
-          ? parent.isExplicit
-            ? parent.reply
-            : getContinuationParent(reply, i, parent.reply)
-          : undefined
-
-        if (resolvedParent && !parentMap.has(child.id)) {
-          child.reply_level = (resolvedParent.reply_level || 0) + 1
-          child.is_first_reply = resolvedParent.children.length === 0
-          resolvedParent.children.push(child)
-          parentMap.set(child.id, resolvedParent.id)
-        }
-        latestReplyIndexByName.set(reply.member.username, i)
-        replyIndexByNo.set(reply.no, i)
-      }
-      const result: Reply[] = []
-      ascList.forEach(reply => {
-        if (!parentMap.has(reply.id)) {
-          result.push(replyMap.get(reply.id)!)
-        }
-      })
-      function getTwoPersonParticipants(reply: Reply) {
-        if (reply.children.length !== 1) return
-
-        const child = reply.children[0]
-        if (reply.member.username === child.member.username) return
-
-        return new Set([reply.member.username, child.member.username])
-      }
-
-      function shouldMergeChild(
-        parent: Reply,
-        child: Reply,
-        level: number,
-        parentHasSiblings: boolean,
-        sameLevelParticipants: Set<string> | undefined
-      ) {
-        function isSameAuthorContinuation(reply: Reply) {
-          if (parent.member.username !== reply.member.username) {
-            return false
-          }
-
-          if (!parentHasSiblings) {
-            return true
-          }
-
-          return !hasExplicitReplyReference(
-            reply.content,
-            parent.member.username,
-            parent.no
-          )
-        }
-
-        const isChildSameAuthorContinuation = isSameAuthorContinuation(child)
-        const visibleChildrenCount = parent.children.filter(
-          reply => !isSameAuthorContinuation(reply)
-        ).length
-
-        if (
-          parent.member.username === child.member.username &&
-          !isChildSameAuthorContinuation
-        ) {
-          return false
-        }
-
-        if (
-          isChildSameAuthorContinuation &&
-          (level === 0 || !parentHasSiblings)
-        ) {
-          return true
-        }
-
-        if (
-          sameLevelParticipants &&
-          level > 0 &&
-          !parentHasSiblings &&
-          visibleChildrenCount <= 1 &&
-          sameLevelParticipants.has(child.member.username)
-        ) {
-          return true
-        }
-
-        if (visibleChildrenCount > 1) {
-          return false
-        }
-
-        if (parentHasSiblings && level > 0) {
-          return false
-        }
-
-        if (level === 1) {
-          return false
-        }
-
-        if (level === 0) {
-          return false
-        }
-
-        const usernames = new Set([parent.member.username])
-        let current = parent
-        let depth = 0
-
-        while (current.children.length === 1 && depth < 2) {
-          const next = current.children[0]
-          usernames.add(next.member.username)
-          if (usernames.size > 2) return false
-          current = next
-          depth++
-        }
-
-        return usernames.size === 2 && depth >= 1
-      }
-
-      function flattenReply(
-        reply: Reply,
-        level: number,
-        connectorStack: boolean[],
-        ancestorIds: number[],
-        is_merged: boolean,
-        hasNextSibling: boolean,
-        hasSibling: boolean,
-        sameLevelParticipants: Set<string> | undefined
-      ): Reply[] {
-        const nextSameLevelParticipants =
-          sameLevelParticipants ||
-          (level === 0 ? getTwoPersonParticipants(reply) : undefined)
-        const childMergeStates = reply.children.map(child =>
-          shouldMergeChild(
-            reply,
-            child,
-            level,
-            hasSibling,
-            sameLevelParticipants
-          )
-        )
-        const hasNestedChildren = childMergeStates.some(isMerged => !isMerged)
-        const hasMergedChildren = childMergeStates.some(Boolean)
-        const replyConnectors = connectorStack.slice(0, level)
-        if (level > 0) {
-          replyConnectors[level - 1] = !is_merged && hasNextSibling
-        }
-
-        const updatedReply = {
-          ...reply,
-          reply_level: level,
-          reply_ancestor_ids: ancestorIds,
-          is_merged,
-          is_last_reply: !hasNextSibling,
-          reply_connectors: replyConnectors,
-          reply_has_nested_children: hasNestedChildren,
-          reply_has_merged_children: hasMergedChildren,
-        }
-
-        const replies: Reply[] = [updatedReply]
-
-        reply.children.forEach((child, childIndex) => {
-          const childIsMerged = childMergeStates[childIndex]
-          const childLevel = childIsMerged ? level : level + 1
-          const childHasNextSibling = childIndex < reply.children.length - 1
-          const childSameLevelParticipants = nextSameLevelParticipants?.has(
-            child.member.username
-          )
-            ? nextSameLevelParticipants
-            : undefined
-
-          replies.push(
-            ...flattenReply(
-              child,
-              childLevel,
-              replyConnectors,
-              [...ancestorIds, reply.id],
-              childIsMerged,
-              childHasNextSibling,
-              reply.children.length > 1,
-              childSameLevelParticipants
-            )
-          )
-        })
-
-        return replies
-      }
-
-      function hasLaterReplyAtSameLevel(replies: Reply[], index: number) {
-        const reply = replies[index]
-        const level = reply.reply_level || 0
-
-        if (reply.is_merged) {
-          const parentId = last(reply.reply_ancestor_ids)
-
-          for (let i = index + 1; i < replies.length; i++) {
-            const nextReply = replies[i]
-            if (!nextReply.is_merged) continue
-            if ((nextReply.reply_level || 0) !== level) continue
-
-            const nextParentId = last(nextReply.reply_ancestor_ids)
-
-            if (
-              nextParentId === reply.id ||
-              (parentId !== undefined && nextParentId === parentId)
-            ) {
-              return true
-            }
-          }
-
-          return false
-        }
-
-        const ancestorId =
-          level > 0 ? reply.reply_ancestor_ids?.[level - 1] : undefined
-
-        for (let i = index + 1; i < replies.length; i++) {
-          const nextReply = replies[i]
-          if ((nextReply.reply_level || 0) !== level) continue
-
-          if (level === 0) return true
-
-          if (nextReply.reply_ancestor_ids?.[level - 1] === ancestorId) {
-            return true
-          }
-        }
-
-        return false
-      }
-
-      function normalizeFlattenedReplies(replies: Reply[]) {
-        if (replies.length <= 2) return replies
-
-        const sortedReplies = replies
-        const replyIndexById = new Map(
-          sortedReplies.map((reply, index) => [reply.id, index])
-        )
-        const parentConnectorRanges = sortedReplies.flatMap(
-          (reply, childIndex) => {
-            const parentId = last(reply.reply_ancestor_ids)
-            if (parentId === undefined) return []
-
-            const parentIndex = replyIndexById.get(parentId)
-            if (parentIndex === undefined || parentIndex + 1 >= childIndex) {
-              return []
-            }
-
-            for (let i = parentIndex + 1; i < childIndex; i++) {
-              const previousReply = sortedReplies[i]
-              if (
-                last(previousReply.reply_ancestor_ids) === parentId &&
-                previousReply.reply_level === reply.reply_level
-              ) {
-                return []
-              }
-            }
-
-            const level = reply.reply_level || 0
-            const connectorLevel = reply.is_merged ? level : level - 1
-            if (connectorLevel < 0) return []
-
-            return [
-              {
-                connectorLevel,
-                startIndex: parentIndex + 1,
-                endIndex: childIndex,
-              },
-            ]
-          }
-        )
-
-        return sortedReplies.map((reply, index) => {
-          const level = reply.reply_level || 0
-          const activeConnectorLevels = new Set<number>()
-          reply.reply_connectors?.forEach((isActive, connectorLevel) => {
-            if (isActive) activeConnectorLevels.add(connectorLevel)
-          })
-          parentConnectorRanges
-            .filter(
-              range => range.startIndex <= index && index < range.endIndex
-            )
-            .forEach(range => {
-              activeConnectorLevels.add(range.connectorLevel)
-            })
-          const connectorLength = Math.max(
-            level,
-            ...Array.from(
-              activeConnectorLevels,
-              connectorLevel => connectorLevel + 1
-            )
-          )
-          const replyConnectors = Array.from(
-            { length: connectorLength },
-            (_, i) => activeConnectorLevels.has(i)
-          )
-
-          return {
-            ...reply,
-            is_last_reply: !hasLaterReplyAtSameLevel(sortedReplies, index),
-            reply_connectors: replyConnectors,
-          }
-        })
-      }
-
-      function flattenReplies(replies: Reply[], level = 0): Reply[] {
-        const flattenedReplies: Reply[] = []
-
-        replies.forEach((reply, replyIndex) => {
-          flattenedReplies.push(
-            ...normalizeFlattenedReplies(
-              flattenReply(
-                reply,
-                level,
-                [],
-                [],
-                false,
-                replyIndex < replies.length - 1,
-                replies.length > 1,
-                undefined
-              )
-            )
-          )
-        })
-
-        return flattenedReplies
-      }
-
-      _flatedData = flattenReplies(result)
-    } else if (orderBy === 'reverse') {
-      _flatedData = rawList.slice().reverse()
-    } else {
-      _flatedData = rawList
-    }
-
-    if (_flatedData.length > 0 && orderBy !== 'smart') {
-      const lastReplyIndex = _flatedData.length - 1
-      const lastReply = _flatedData[lastReplyIndex]
-
-      if (!lastReply.is_last_reply) {
-        const nextFlatedData =
-          _flatedData === rawList ? _flatedData.slice() : _flatedData
-
-        nextFlatedData[lastReplyIndex] = {
-          ...lastReply,
-          is_last_reply: true,
-        }
-
-        _flatedData = nextFlatedData
-      }
-    }
-    const cache = flatedReplyCacheRef.current
-    const visibleCacheKeys = new Set<string>()
-    const stableFlatedData = _flatedData.map(reply => {
-      const cacheKey = `${orderBy}:${reply.id}`
-      const cachedReply = cache.get(cacheKey)
-
-      visibleCacheKeys.add(cacheKey)
-
-      if (cachedReply && areReplyListFieldsEqual(cachedReply, reply)) {
-        return cachedReply
-      }
-
-      cache.set(cacheKey, reply)
-      return reply
-    })
-
-    cache.forEach((_, cacheKey) => {
-      if (!visibleCacheKeys.has(cacheKey)) {
-        cache.delete(cacheKey)
-      }
-    })
-
-    return stableFlatedData
-  }, [rawReplies, orderBy])
+  const [storedThreadStyle = 'off', setThreadStyle] =
+    useAtom(replyThreadStyleAtom)
+  const threadStyle = REPLY_THREAD_STYLES.some(
+    item => item.value === storedThreadStyle
+  )
+    ? storedThreadStyle
+    : 'off'
   const [collapsedReplyIds, setCollapsedReplyIds] = useState<Set<number>>(
     () => new Set()
   )
-  const [pressedCollapseReplyId, setPressedCollapseReplyId] = useState<
-    number | null
-  >(null)
-  const replyListEntryCacheRef = useRef(new Map<number, ReplyListEntry>())
-  const replyListData = useMemo<ReplyListEntry[]>(() => {
-    const cache = replyListEntryCacheRef.current
-    const visibleReplyIds = new Set<number>()
-    const visibleReplies =
-      orderBy === 'smart' && collapsedReplyIds.size > 0
-        ? flatedData.filter(reply => {
-            return !reply.reply_ancestor_ids?.some(id =>
-              collapsedReplyIds.has(id)
-            )
-          })
-        : flatedData
-
-    const entries = visibleReplies.map(reply => {
-      const collapsed = orderBy === 'smart' && collapsedReplyIds.has(reply.id)
-      const cachedEntry = cache.get(reply.id)
-
-      visibleReplyIds.add(reply.id)
-
-      if (
-        cachedEntry &&
-        cachedEntry.reply === reply &&
-        cachedEntry.collapsed === collapsed
-      ) {
-        return cachedEntry
-      }
-
-      const entry = {
-        reply,
-        collapsed,
-      }
-
-      cache.set(reply.id, entry)
-      return entry
-    })
-
-    cache.forEach((_, replyId) => {
-      if (!visibleReplyIds.has(replyId)) {
-        cache.delete(replyId)
-      }
-    })
-
-    return entries
-  }, [collapsedReplyIds, flatedData, orderBy])
-  const collapsibleReplyIds = useMemo(
-    () =>
-      new Set(
-        flatedData
-          .filter(
-            reply =>
-              reply.reply_has_nested_children || reply.reply_has_merged_children
-          )
-          .map(reply => reply.id)
-      ),
-    [flatedData]
+  const [preview, setPreview] = useState<ReplyQuote | null>(null)
+  const [pendingReplyId, setPendingReplyId] = useState<number>()
+  const flatListRef = useRef<FlashListRef<ReplyListEntry>>(null)
+  const screenWidth = useScreenWidth()
+  const { showActionSheetWithOptions } = useActionSheet()
+  const threadReplies = useMemo(
+    () => buildReplyThreads(rawReplies, threadStyle, orderBy === 'reverse'),
+    [rawReplies, threadStyle, orderBy]
   )
+  const replyListData = useMemo<ReplyListEntry[]>(
+    () =>
+      threadReplies
+        .filter(
+          entry =>
+            !entry.ancestors.some(parent => collapsedReplyIds.has(parent.id))
+        )
+        .map(entry => ({
+          ...entry,
+          collapsed: collapsedReplyIds.has(entry.reply.id),
+        })),
+    [threadReplies, collapsedReplyIds]
+  )
+  useEffect(() => {
+    if (pendingReplyId === undefined) return
+    const index = replyListData.findIndex(
+      entry => entry.reply.id === pendingReplyId
+    )
+    if (index < 0) return
+    flatListRef.current?.scrollToIndex({
+      index,
+      animated: true,
+      viewPosition: 0.2,
+    })
+    setPendingReplyId(undefined)
+  }, [pendingReplyId, replyListData])
+  const chooseThreadStyle = useCallback(() => {
+    showActionSheetWithOptions(
+      {
+        title: '楼中楼显示方式',
+        userInterfaceStyle: store.get(colorSchemeAtom),
+        options: [
+          ...REPLY_THREAD_STYLES.map(
+            item => `${item.value === threadStyle ? '✓ ' : ''}${item.label}`
+          ),
+          '取消',
+        ],
+        cancelButtonIndex: REPLY_THREAD_STYLES.length,
+      },
+      index => {
+        const style =
+          index !== undefined ? REPLY_THREAD_STYLES[index]?.value : undefined
+        if (!style) return
+        setCollapsedReplyIds(new Set())
+        setThreadStyle(style)
+      }
+    )
+  }, [showActionSheetWithOptions, threadStyle, setThreadStyle])
   const [replyInfo, setReplyInfo] = useState<ReplyInfo | null>(null)
   const toggleReplyCollapse = useCallback((replyId: number) => {
-    setPressedCollapseReplyId(null)
-
     startTransition(() => {
       setCollapsedReplyIds(prev => {
         const next = new Set(prev)
@@ -1058,12 +345,6 @@ function TopicDetailScreen() {
       })
     })
   }, [])
-  const handleToggleCollapsePressIn = useCallback((replyId: number) => {
-    setPressedCollapseReplyId(replyId)
-  }, [])
-  const handleToggleCollapsePressOut = useCallback(() => {
-    setPressedCollapseReplyId(null)
-  }, [])
   const handleReply = useCallback(
     (username: string, replyNo?: number) =>
       setReplyInfo({ topicId: topic.id, username, replyNo }),
@@ -1073,7 +354,7 @@ function TopicDetailScreen() {
     setReplyInfo({ topicId: topic.id, isAppend: true })
   }, [topic.id])
   const handleOrderByChange = useCallback(
-    async (v: RepliesMode | 'reverse') => {
+    async (v: RepliesMode) => {
       if (v === 'reverse' && (isFetching || isFetchingAllPage)) {
         Toast.show({
           type: 'error',
@@ -1095,9 +376,7 @@ function TopicDetailScreen() {
       }
 
       startTransition(() => {
-        if (v !== 'smart') {
-          setCollapsedReplyIds(prev => (prev.size === 0 ? prev : new Set()))
-        }
+        setCollapsedReplyIds(new Set())
         setOrderBy(v)
       })
 
@@ -1123,66 +402,72 @@ function TopicDetailScreen() {
       topic.page,
     ]
   )
-  const replyHeights = useRef(new Map<string, number>()).current
-  const [, setReplyLayoutVersion] = useState(0)
   const { colors, fontSize } = useAtomValue(uiAtom)
-  const onReplyLayout = useCallback(
-    (layoutKey: string, event: LayoutChangeEvent) => {
-      const height = event.nativeEvent.layout.height
-      if (replyHeights.get(layoutKey) === height) return
-      replyHeights.set(layoutKey, height)
-      setReplyLayoutVersion(version => version + 1)
+  const openReply = useCallback(
+    (reference: ReplyQuote, showPreview = false) => {
+      const index = replyListData.findIndex(
+        entry =>
+          entry.reply.id === reference.id ||
+          (reference.no !== undefined && entry.reply.no === reference.no)
+      )
+      if (showPreview && reference.content) {
+        setPreview(reference)
+      } else if (index >= 0) {
+        flatListRef.current?.scrollToIndex({
+          index,
+          animated: true,
+          viewPosition: 0.2,
+        })
+      } else if (threadReplies.some(entry => entry.reply.id === reference.id)) {
+        const target = threadReplies.find(
+          entry => entry.reply.id === reference.id
+        )!
+        setCollapsedReplyIds(
+          previous =>
+            new Set(
+              [...previous].filter(
+                id => !target.ancestors.some(parent => parent.id === id)
+              )
+            )
+        )
+        setPendingReplyId(target.reply.id)
+      } else if (reference.no || reference.id) {
+        openURL(
+          `${getBaseURL()}/t/${topic.id}?p=${Math.ceil(
+            (reference.no || 1) / 100
+          )}${reference.id ? `#r_${reference.id}` : `#reply${reference.no}`}`
+        )
+      }
     },
-    [replyHeights, setReplyLayoutVersion]
+    [replyListData, threadReplies, topic.id]
   )
   const renderItem: ListRenderItem<ReplyListEntry> = useCallback(
     ({ item }) => (
-      <TopicReplyListItem
-        item={item}
+      <ReplyItem
+        reply={item.reply}
+        thread={item}
+        threadStyle={threadStyle}
         topicId={topic.id}
         once={topic.once}
-        hightlight={
-          params.hightlightReplyNo
-            ? params.hightlightReplyNo === item.reply.no
+        hightlight={params.hightlightReplyNo === item.reply.no}
+        collapsed={item.collapsed}
+        onToggleCollapse={
+          threadStyle === 'tree' && item.children.length
+            ? () => toggleReplyCollapse(item.reply.id)
             : undefined
         }
-        highlightedCollapseReplyId={
-          orderBy === 'smart' &&
-          pressedCollapseReplyId !== null &&
-          (item.reply.id === pressedCollapseReplyId ||
-            !!item.reply.reply_ancestor_ids?.includes(pressedCollapseReplyId))
-            ? pressedCollapseReplyId
-            : undefined
-        }
-        collapsibleReplyIds={collapsibleReplyIds}
-        showNestedReply={orderBy === 'smart'}
-        showLegacyUi={orderBy !== 'smart'}
-        onToggleCollapse={toggleReplyCollapse}
-        onToggleCollapsePressIn={handleToggleCollapsePressIn}
-        onToggleCollapsePressOut={handleToggleCollapsePressOut}
+        onOpenReply={openReply}
         onReply={handleReply}
-        onLayout={event =>
-          onReplyLayout(
-            `${orderBy}:${item.collapsed ? 'collapsed' : 'expanded'}:${
-              item.reply.id
-            }`,
-            event
-          )
-        }
       />
     ),
     [
       topic.id,
       topic.once,
       params.hightlightReplyNo,
-      orderBy,
-      collapsibleReplyIds,
-      pressedCollapseReplyId,
+      threadStyle,
       toggleReplyCollapse,
-      handleToggleCollapsePressIn,
-      handleToggleCollapsePressOut,
+      openReply,
       handleReply,
-      onReplyLayout,
     ]
   )
 
@@ -1191,8 +476,6 @@ function TopicDetailScreen() {
   const navbarHeight = useNavBarHeight()
 
   const safeAreaInsets = useSafeAreaInsets()
-
-  const flatListRef = useRef<FlashListRef<ReplyListEntry>>(null)
 
   const scrollY = useRef(new Animated.Value(0)).current
 
@@ -1203,12 +486,14 @@ function TopicDetailScreen() {
         key={colorScheme}
         data={replyListData}
         keyExtractor={keyExtractor}
-        ItemSeparatorComponent={orderBy !== 'smart' ? LineSeparator : null}
+        ItemSeparatorComponent={
+          threadStyle === 'nested' || threadStyle === 'tree'
+            ? undefined
+            : LineSeparator
+        }
         {...REPLY_LIST_PERFORMANCE_PROPS}
         removeClippedSubviews={false}
-        maintainVisibleContentPosition={
-          orderBy === 'smart' ? { minIndexForVisible: 1 } : undefined
-        }
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingTop: navbarHeight,
         }}
@@ -1243,6 +528,8 @@ function TopicDetailScreen() {
               }
               onAppend={handleAppend}
               onOrderByChange={handleOrderByChange}
+              threadStyle={threadStyle}
+              onThreadStyleChange={chooseThreadStyle}
             />
           </View>
         }
@@ -1254,6 +541,21 @@ function TopicDetailScreen() {
         ListEmptyComponent={<Empty description="目前还没有回复" />}
       />
 
+      <BottomSheet
+        visible={!!preview}
+        title={preview?.username || '回复预览'}
+        subtitle={preview?.no ? `第 ${preview.no} 楼` : undefined}
+        onClose={() => setPreview(null)}
+      >
+        <ScrollView contentContainerStyle={tw`p-4`}>
+          {preview?.content && (
+            <Html
+              source={{ html: preview.content }}
+              contentWidth={screenWidth - 32}
+            />
+          )}
+        </ScrollView>
+      </BottomSheet>
       {replyInfo ? (
         <ReplyBox
           replyInfo={replyInfo}

@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "test:replies": "node --test tests/replyThreads.test.cjs",
     "start": "expo start --offline",
     "android": "adb -s emulator-5554 reverse tcp:7897 tcp:7897 && adb -s emulator-5554 shell settings put global http_proxy 127.0.0.1:7897 && REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1 expo run:android",
     "ios": "expo run:ios",
