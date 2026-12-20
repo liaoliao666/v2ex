@@ -3,18 +3,78 @@ import { AxiosError } from 'axios'
 import { useAtomValue } from 'jotai'
 import { isObjectLike, isString } from 'lodash-es'
 import type { ComponentType, FC, ReactNode } from 'react'
-import { Fragment, Suspense } from 'react'
+import { Fragment, Suspense, useEffect, useRef } from 'react'
 import type { ErrorBoundaryProps, FallbackProps } from 'react-error-boundary'
 import { ErrorBoundary } from 'react-error-boundary'
 import { Text, View } from 'react-native'
 
+import { twoStepVerifiedVersionAtom } from '@/jotai/twoStepVerifyAtom'
 import { uiAtom } from '@/jotai/uiAtom'
+import { navigation } from '@/navigation/navigationRef'
 import { confirm } from '@/utils/confirm'
 import { queryClient } from '@/utils/query'
 import tw from '@/utils/tw'
+import { TwoStepVerifyError } from '@/utils/twoStepVerify'
 
 import LoadingIndicator from './LoadingIndicator'
 import StyledButton from './StyledButton'
+
+function TwoStepFallback({
+  error,
+  resetErrorBoundary,
+}: {
+  error: TwoStepVerifyError
+  resetErrorBoundary: () => void
+}) {
+  const { colors, fontSize } = useAtomValue(uiAtom)
+  const verifiedVersion = useAtomValue(twoStepVerifiedVersionAtom)
+  const initialVersionRef = useRef(verifiedVersion)
+
+  useEffect(() => {
+    if (verifiedVersion !== initialVersionRef.current) {
+      resetErrorBoundary()
+    }
+  }, [verifiedVersion, resetErrorBoundary])
+
+  return (
+    <View style={tw`p-8`}>
+      <Text
+        style={tw`text-[31px] leading-9 font-extrabold text-[${colors.foreground}]`}
+        selectable
+      >
+        需要两步验证
+      </Text>
+      <Text
+        style={tw`${fontSize.medium} text-[${colors.default}] mt-2`}
+        selectable
+      >
+        你的 V2EX 账号已开启两步验证，请完成验证后继续访问。
+      </Text>
+      <StyledButton
+        style={tw`h-[52px] mt-7`}
+        onPress={() =>
+          navigation.navigate('TwoStepVerify', {
+            once: error.once,
+            origin: error.origin,
+          })
+        }
+        size="large"
+        shape="rounded"
+      >
+        去验证
+      </StyledButton>
+      <StyledButton
+        style={tw`h-[52px] mt-7`}
+        onPress={resetErrorBoundary}
+        ghost
+        size="large"
+        shape="rounded"
+      >
+        重试
+      </StyledButton>
+    </View>
+  )
+}
 
 export function FallbackComponent({
   error,
@@ -26,6 +86,12 @@ export function FallbackComponent({
       : null
 
   const { colors, fontSize } = useAtomValue(uiAtom)
+
+  if (error instanceof TwoStepVerifyError) {
+    return (
+      <TwoStepFallback error={error} resetErrorBoundary={resetErrorBoundary} />
+    )
+  }
 
   if (message) {
     ;(error as any).stack = null

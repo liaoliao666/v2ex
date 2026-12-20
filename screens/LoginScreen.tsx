@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import dayjs from 'dayjs'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import {
@@ -15,11 +15,14 @@ import { z } from 'zod'
 
 import StyledBlurView from '@/components/StyledBlurView'
 import StyledImage from '@/components/StyledImage'
+import TwoStepVerifyForm from '@/components/TwoStepVerifyForm'
+import { twoStepVerifiedVersionAtom } from '@/jotai/twoStepVerifyAtom'
 import { uiAtom } from '@/jotai/uiAtom'
 import { navigation } from '@/navigation/navigationRef'
 import { k } from '@/servicies'
 import { queryClient } from '@/utils/query'
 import tw from '@/utils/tw'
+import { TwoStepVerifyError } from '@/utils/twoStepVerify'
 import { stripString } from '@/utils/zodHelper'
 
 import FormControl from '../components/FormControl'
@@ -46,7 +49,11 @@ export default function LoginScreen() {
     resolver: zodResolver(SigninArgs) as any,
   })
 
-  const [twoStepOnce, setTwoStepOnce] = useState('')
+  const [twoStepParams, setTwoStepParams] = useState<{
+    once?: string
+    origin?: string
+  } | null>(null)
+  const setTwoStepVerifiedVersion = useSetAtom(twoStepVerifiedVersionAtom)
 
   const { colors, fontSize } = useAtomValue(uiAtom)
 
@@ -178,10 +185,14 @@ export default function LoginScreen() {
                 [signinInfoQuery.data.code_hash!]: getValues('code').trim(),
                 once: signinInfoQuery.data.once!,
                 username: getValues('username').trim(),
+                signinOrigin: signinInfoQuery.data.signinOrigin,
               })
 
               if (result['2fa']) {
-                setTwoStepOnce(result.once!)
+                setTwoStepParams({
+                  once: result.once,
+                  origin: result.origin,
+                })
                 return
               }
 
@@ -275,8 +286,21 @@ export default function LoginScreen() {
       >
         {signinInfoQuery.data?.is_limit ? (
           renderLimitContent()
-        ) : twoStepOnce ? (
-          <TwoStepSignin once={twoStepOnce} />
+        ) : twoStepParams ? (
+          <View style={tw`w-3/4 mx-auto mt-8`}>
+            <TwoStepVerifyForm
+              once={twoStepParams.once || ''}
+              origin={twoStepParams.origin}
+              onSuccess={() => {
+                navigation.goBack()
+                queryClient.resetQueries({
+                  predicate: query =>
+                    query.state.error instanceof TwoStepVerifyError,
+                })
+                setTwoStepVerifiedVersion(version => version + 1)
+              }}
+            />
+          </View>
         ) : (
           renderNormalSignin()
         )}
@@ -286,72 +310,6 @@ export default function LoginScreen() {
         <StyledBlurView style={tw`absolute inset-0`} />
         <NavBar title="登录" />
       </View>
-    </View>
-  )
-}
-
-const TwoStepSigninArgs = z.object({
-  code: z.preprocess(stripString, z.string()),
-})
-
-function TwoStepSignin({ once }: { once: string }) {
-  const { control, getValues, handleSubmit } = useForm<
-    z.infer<typeof SigninArgs>
-  >({
-    resolver: zodResolver(TwoStepSigninArgs) as any,
-  })
-
-  const { mutateAsync, isPending, error } = k.auth.twoStepSignin.useMutation()
-
-  const { colors, fontSize } = useAtomValue(uiAtom)
-
-  return (
-    <View style={tw`w-3/4 mx-auto mt-8`}>
-      <Text style={tw`${fontSize.medium} text-[${colors.foreground}] mb-2`}>
-        你的 V2EX 账号已经开启了两步验证，请输入验证码继续
-      </Text>
-
-      <FormControl
-        control={control}
-        name="code"
-        render={({ field: { onChange, onBlur, value } }) => (
-          <StyledTextInput
-            size="large"
-            onBlur={onBlur}
-            onChangeText={onChange}
-            value={value?.toString()}
-            placeholder="请输入验证码"
-            keyboardType="email-address"
-          />
-        )}
-      />
-
-      <View style={tw`min-h-[16px]`}>
-        {!!error?.message && (
-          <Text style={tw`${fontSize.small} text-[#ff4d4f]`}>
-            {error.message}
-          </Text>
-        )}
-      </View>
-      <StyledButton
-        size="large"
-        style={tw`w-full mt-4`}
-        onPress={handleSubmit(async () => {
-          if (isPending) return
-          await mutateAsync({
-            ...getValues(),
-            once,
-          })
-          navigation.goBack()
-          queryClient.refetchQueries({ type: 'active' })
-        })}
-      >
-        {isPending ? '登录中...' : '登录'}
-      </StyledButton>
-
-      <Text style={tw`${fontSize.medium} text-[${colors.foreground}] mt-2`}>
-        出于安全考虑，当你开启了两步验证功能之后，那么你将需要每两周输入一次你的两步验证码续
-      </Text>
     </View>
   )
 }
