@@ -1,4 +1,3 @@
-import { useActionSheet } from '@expo/react-native-action-sheet'
 import { Entypo, Feather } from '@expo/vector-icons'
 import { RouteProp, useRoute } from '@react-navigation/native'
 import { FlashList, FlashListRef } from '@shopify/flash-list'
@@ -24,6 +23,7 @@ import {
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg'
 import Toast from 'react-native-toast-message'
 
 import BottomSheet from '@/components/BottomSheet'
@@ -35,7 +35,6 @@ import {
   FallbackComponent,
   withQuerySuspense,
 } from '@/components/QuerySuspense'
-import RadioButtonGroup from '@/components/RadioButtonGroup'
 import { LineSeparator } from '@/components/Separator'
 import StyledActivityIndicator from '@/components/StyledActivityIndicator'
 import StyledBlurView from '@/components/StyledBlurView'
@@ -55,7 +54,6 @@ import {
   repliesModeAtom,
   replyThreadStyleAtom,
 } from '@/jotai/repliesMode'
-import { store } from '@/jotai/store'
 import { colorSchemeAtom } from '@/jotai/themeAtom'
 import { uiAtom } from '@/jotai/uiAtom'
 import { navigation } from '@/navigation/navigationRef'
@@ -116,38 +114,72 @@ const TopicDetailHeader = memo(function TopicDetailHeader({
   onOrderByChange: (value: RepliesMode) => void
 }) {
   const { colors, fontSize } = useAtomValue(uiAtom)
+  const threadLabel = REPLY_THREAD_STYLES.find(
+    item => item.value === threadStyle
+  )?.label
 
   return (
     <TopicInfo topic={topic} onAppend={onAppend}>
       <View
-        style={tw`flex-row items-center pt-3 mt-2 border-t border-solid border-[${colors.divider}]`}
+        style={tw`flex-row flex-wrap items-center gap-x-2 pt-1.5 mt-2 border-t border-solid border-[${colors.divider}]`}
       >
-        <Text style={tw`text-[${colors.foreground}] ${fontSize.medium}`}>
-          全部回复
-        </Text>
-        {showLoading && (
-          <StyledActivityIndicator size="small" style={tw`ml-2`} />
-        )}
-        <Pressable
-          onPress={onThreadStyleChange}
-          accessibilityRole="button"
-          accessibilityLabel="选择楼中楼显示方式"
-          hitSlop={8}
-          style={tw`ml-auto mr-2`}
-        >
-          <Text style={tw`${fontSize.small} text-[${colors.primary}]`}>
-            {
-              REPLY_THREAD_STYLES.find(item => item.value === threadStyle)
-                ?.label
-            }{' '}
-            ▾
+        <View style={tw`flex-row items-center gap-2`}>
+          <Text
+            style={tw`text-[${colors.foreground}] ${fontSize.medium} font-semibold`}
+          >
+            全部回复
           </Text>
-        </Pressable>
-        <RadioButtonGroup
-          options={REPLY_MODE_OPTIONS}
-          value={orderBy}
-          onChange={onOrderByChange}
-        />
+          {showLoading && <StyledActivityIndicator size="small" />}
+        </View>
+        <View style={tw`ml-auto -mr-2.5 flex-row items-center max-w-full`}>
+          <TouchableOpacity
+            onPress={onThreadStyleChange}
+            accessibilityRole="button"
+            accessibilityLabel="选择楼中楼显示方式"
+            accessibilityValue={{ text: threadLabel }}
+            style={tw`flex-row shrink items-center gap-1 min-h-11 px-3`}
+          >
+            <Text
+              numberOfLines={1}
+              style={tw`shrink ${fontSize.small} text-[${colors.default}]`}
+            >
+              {threadLabel}
+            </Text>
+            <Feather name="chevron-down" size={14} color={colors.default} />
+          </TouchableOpacity>
+          <View style={tw`w-px h-3 mx-1 bg-[${colors.neutral}] opacity-60`} />
+          {REPLY_MODE_OPTIONS.map(({ label, value }) => {
+            const active = orderBy === value
+            return (
+              <TouchableOpacity
+                key={value}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: active }}
+                activeOpacity={active ? 1 : 0.5}
+                onPress={() => {
+                  if (!active) onOrderByChange(value)
+                }}
+                style={tw`items-center justify-center min-h-11 px-2.5`}
+              >
+                <Text
+                  style={tw.style(
+                    fontSize.small,
+                    active
+                      ? `text-[${colors.foreground}] font-semibold`
+                      : `text-[${colors.default}]`
+                  )}
+                >
+                  {label}
+                </Text>
+                {active && (
+                  <View
+                    style={tw`absolute bottom-1 w-4 h-0.5 rounded-full bg-[${colors.primary}]`}
+                  />
+                )}
+              </TouchableOpacity>
+            )
+          })}
+        </View>
       </View>
     </TopicInfo>
   )
@@ -278,7 +310,7 @@ function TopicDetailScreen() {
   const [pendingReplyId, setPendingReplyId] = useState<number>()
   const flatListRef = useRef<FlashListRef<ReplyListEntry>>(null)
   const screenWidth = useScreenWidth()
-  const { showActionSheetWithOptions } = useActionSheet()
+  const [showThreadStyles, setShowThreadStyles] = useState(false)
   const threadReplies = useMemo(
     () => buildReplyThreads(rawReplies, threadStyle, orderBy === 'reverse'),
     [rawReplies, threadStyle, orderBy]
@@ -310,27 +342,8 @@ function TopicDetailScreen() {
     setPendingReplyId(undefined)
   }, [pendingReplyId, replyListData])
   const chooseThreadStyle = useCallback(() => {
-    showActionSheetWithOptions(
-      {
-        title: '楼中楼显示方式',
-        userInterfaceStyle: store.get(colorSchemeAtom),
-        options: [
-          ...REPLY_THREAD_STYLES.map(
-            item => `${item.value === threadStyle ? '✓ ' : ''}${item.label}`
-          ),
-          '取消',
-        ],
-        cancelButtonIndex: REPLY_THREAD_STYLES.length,
-      },
-      index => {
-        const style =
-          index !== undefined ? REPLY_THREAD_STYLES[index]?.value : undefined
-        if (!style) return
-        setCollapsedReplyIds(new Set())
-        setThreadStyle(style)
-      }
-    )
-  }, [showActionSheetWithOptions, threadStyle, setThreadStyle])
+    setShowThreadStyles(true)
+  }, [])
   const [replyInfo, setReplyInfo] = useState<ReplyInfo | null>(null)
   const toggleReplyCollapse = useCallback((replyId: number) => {
     startTransition(() => {
@@ -542,6 +555,21 @@ function TopicDetailScreen() {
       />
 
       <BottomSheet
+        visible={showThreadStyles}
+        title="楼中楼显示方式"
+        onClose={() => setShowThreadStyles(false)}
+      >
+        <ThreadStyleOptions
+          threadStyle={threadStyle}
+          onSelect={value => {
+            setShowThreadStyles(false)
+            if (value === threadStyle) return
+            setCollapsedReplyIds(new Set())
+            setThreadStyle(value)
+          }}
+        />
+      </BottomSheet>
+      <BottomSheet
         visible={!!preview}
         title={preview?.username || '回复预览'}
         subtitle={preview?.no ? `第 ${preview.no} 楼` : undefined}
@@ -695,5 +723,252 @@ function TopicDetailScreen() {
         </NavBar>
       </View>
     </View>
+  )
+}
+
+function ThreadStyleOptions({
+  threadStyle,
+  onSelect,
+}: {
+  threadStyle: ReplyThreadStyle
+  onSelect: (value: ReplyThreadStyle) => void
+}) {
+  const { colors, fontSize } = useAtomValue(uiAtom)
+  return (
+    <ScrollView contentContainerStyle={tw`py-5 px-2.5`}>
+      <View
+        style={tw`w-full max-w-[540px] self-center flex-row flex-wrap gap-y-4`}
+      >
+        {REPLY_THREAD_STYLES.map(({ value, label }) => {
+          const selected = value === threadStyle
+          const flat = value === 'off'
+          return (
+            <TouchableOpacity
+              key={value}
+              accessibilityRole="radio"
+              accessibilityLabel={
+                flat ? `${label}，默认，按楼层顺序平铺` : label
+              }
+              accessibilityState={{ checked: selected }}
+              onPress={() => onSelect(value)}
+              style={flat ? tw`w-full flex-row items-center` : tw`w-1/2`}
+            >
+              <View style={tw.style('px-1.5', flat && 'w-1/2')}>
+                <View
+                  style={tw.style(
+                    'rounded-xl',
+                    { aspectRatio: 1.8 },
+                    selected
+                      ? `border-2 border-[${colors.primary}]`
+                      : `border border-[${colors.divider}]`
+                  )}
+                >
+                  <ThreadStylePreview value={value} />
+                </View>
+                {selected && (
+                  <View
+                    style={tw`absolute -top-1.5 right-0 w-6 h-6 items-center justify-center rounded-full border-2 border-[${colors.base100}] bg-[${colors.primary}]`}
+                  >
+                    <Feather
+                      name="check"
+                      size={15}
+                      color={colors.primaryContent}
+                    />
+                  </View>
+                )}
+              </View>
+              <View style={flat ? tw`flex-1 px-2` : tw`items-center mt-1.5`}>
+                <View style={tw`flex-row items-center gap-1.5 flex-wrap`}>
+                  <Text
+                    style={tw.style(
+                      fontSize.medium,
+                      selected
+                        ? `font-semibold text-[${colors.foreground}]`
+                        : `text-[${colors.default}]`
+                    )}
+                  >
+                    {label}
+                  </Text>
+                  {flat && (
+                    <Text
+                      style={tw`px-1.5 rounded bg-[${colors.base200}] text-[${colors.default}] ${fontSize.tiny}`}
+                    >
+                      默认
+                    </Text>
+                  )}
+                </View>
+                {flat && (
+                  <Text
+                    style={tw`mt-1 text-[${colors.default}] ${fontSize.small}`}
+                  >
+                    按楼层顺序平铺显示
+                  </Text>
+                )}
+              </View>
+            </TouchableOpacity>
+          )
+        })}
+      </View>
+    </ScrollView>
+  )
+}
+
+function ThreadStylePreview({ value }: { value: ReplyThreadStyle }) {
+  const { colors } = useAtomValue(uiAtom)
+  const blue = '#5064d9'
+  const green = '#269467'
+  const orange = '#c57a24'
+  const purple = '#9660ce'
+  const row = (x: number, y: number, color: string, width?: number) => (
+    <G x={x} y={y}>
+      <Circle r={3.8} fill={color} stroke="none" />
+      <Path d="M9 -2h15" strokeOpacity={0.32} />
+      {width && <Path d={`M9 3h${width}`} strokeOpacity={0.16} />}
+    </G>
+  )
+
+  const panel = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    inset = false
+  ) => (
+    <Rect
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      rx={4}
+      fill={inset ? colors.base200 : colors.base100}
+      stroke={colors.foreground}
+      strokeWidth={1}
+      strokeOpacity={inset ? 0.07 : 0.17}
+    />
+  )
+
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 162 90">
+      {value === 'nested' && panel(21, 21, 132, 62, true)}
+      {value === 'tree' && (
+        <Path
+          d="M13 12v52q0 6 6 6h6M13 25q0 6 6 6h6M26 31v14q0 6 6 6h6"
+          stroke={colors.foreground}
+          strokeOpacity={0.22}
+          fill="none"
+        />
+      )}
+      {value === 'lines' && (
+        <>
+          <Path
+            d="M27 11H17v68h10M17 45h10"
+            stroke={blue}
+            strokeWidth={1.5}
+            fill="none"
+          />
+          <Path
+            d="M27 28H10v34h17"
+            stroke={green}
+            strokeWidth={1.5}
+            fill="none"
+          />
+        </>
+      )}
+      {value === 'quotes' && (
+        <>
+          {panel(21, 19, 132, 43, true)}
+          {panel(28, 31, 118, 18)}
+        </>
+      )}
+      <G
+        stroke={colors.foreground}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        fill="none"
+      >
+        {value !== 'lines' && row(13, 11, blue, 111)}
+        {value === 'off' && (
+          <>
+            {row(13, 38, green, 118)}
+            {row(13, 65, orange, 101)}
+            <Path d="M22 20h72M22 47h55M22 74h88" strokeOpacity={0.16} />
+            <Path
+              d="M9 28h144M9 55h144"
+              strokeWidth={0.8}
+              strokeOpacity={0.15}
+            />
+          </>
+        )}
+        {value === 'quote' && (
+          <>
+            {row(13, 33, green)}
+            <Rect
+              x={21}
+              y={36}
+              width={126}
+              height={9}
+              rx={1}
+              fill={blue}
+              fillOpacity={0.1}
+              stroke="none"
+            />
+            <Path d="M22 37v7M28 40h15" stroke={blue} strokeOpacity={0.72} />
+            <Path d="M49 40h74M22 50h109M22 55h70" strokeOpacity={0.16} />
+            {row(13, 73, orange, 96)}
+          </>
+        )}
+        {value === 'preview' && (
+          <>
+            {row(13, 41, green, 105)}
+            {row(13, 74, orange, 73)}
+            <Path
+              d="M40 21h10M58 21h10M76 21h10M45 39h13"
+              stroke={blue}
+              strokeWidth={6}
+              strokeOpacity={0.25}
+            />
+            {panel(59, 46, 87, 30)}
+            {row(68, 55, blue, 57)}
+            <Path d="M77 64h44M77 69h51" strokeOpacity={0.16} />
+            <Path
+              d="M53 38l2 10 2-4 5-1z"
+              fill={colors.foreground}
+              stroke="none"
+            />
+          </>
+        )}
+        {value === 'nested' && (
+          <>
+            {row(31, 29, green, 91)}
+            {row(31, 44, orange, 77)}
+            {row(31, 59, purple, 98)}
+            {row(31, 74, '#208c9c', 84)}
+          </>
+        )}
+        {value === 'tree' && (
+          <>
+            {row(26, 31, green, 91)}
+            {row(39, 51, orange, 78)}
+            {row(26, 70, purple, 98)}
+          </>
+        )}
+        {value === 'lines' && (
+          <>
+            {row(27, 11, blue, 101)}
+            {row(27, 28, green, 83)}
+            {row(27, 45, orange, 107)}
+            {row(27, 62, purple, 76)}
+            {row(27, 79, '#208c9c', 93)}
+          </>
+        )}
+        {value === 'quotes' && (
+          <>
+            {row(30, 26, purple)}
+            {row(37, 39, green, 80)}
+            <Path d="M30 55h94M22 70h112M22 76h82" strokeOpacity={0.16} />
+          </>
+        )}
+      </G>
+    </Svg>
   )
 }

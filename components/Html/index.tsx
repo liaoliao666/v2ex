@@ -1,3 +1,4 @@
+import { UITextView } from '@bsky.app/react-native-uitextview'
 import RenderHtml, {
   CustomTextualRenderer,
   RenderHTMLProps,
@@ -8,8 +9,7 @@ import { Image } from 'expo-image'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { compact, findIndex, isString, pick } from 'lodash-es'
 import { memo, useCallback, useMemo, useState } from 'react'
-import { Alert, Platform, Image as RNImage, Text } from 'react-native'
-import { UITextViewChild } from 'react-native-uitextview'
+import { Alert, Platform, Image as RNImage } from 'react-native'
 
 import { imageViewerAtom } from '@/jotai/imageViewerAtom'
 import { store } from '@/jotai/store'
@@ -28,14 +28,9 @@ import InputRenderer from './InputRenderer'
 import TextRenderer from './TextRenderer'
 import { INLINE_BREAK_TAG, INLINE_IMAGE_TAG, getDefaultProps } from './helper'
 
-const BreakRenderer: CustomTextualRenderer = props => {
-  const nativeProps = getNativePropsForTNode(props as any)
-  if (Platform.OS !== 'ios' || !nativeProps.selectable) {
-    return <Text {...nativeProps}>{'\n'}</Text>
-  }
-
-  return <UITextViewChild text={'\n'} style={nativeProps.style} />
-}
+const BreakRenderer: CustomTextualRenderer = props => (
+  <UITextView {...getNativePropsForTNode(props)}>{'\n'}</UITextView>
+)
 
 const systemFonts = ['italic', ...defaultSystemFonts]
 const IMG_TAG_PATTERN = /<img[\s/>]/i

@@ -1,6 +1,6 @@
 import { CustomMixedRenderer, HTMLContentModel } from '@native-html/render'
 import { isObject } from 'lodash-es'
-import { useContext, useMemo, useState } from 'react'
+import { ComponentProps, useContext, useMemo, useState } from 'react'
 import { Pressable, StyleSheet } from 'react-native'
 
 import { isSvgURL, resolveURL } from '@/utils/url'
@@ -10,7 +10,11 @@ import StyledImage, { imageResults } from '../StyledImage'
 import { BROKEN_IMAGE_SIZE } from '../StyledImage/helper'
 import { HtmlContext } from './HtmlContext'
 
-const ImageRenderer: CustomMixedRenderer = ({ tnode, style }) => {
+function ImageRenderer({
+  tnode,
+  style,
+  placeholderHeight,
+}: ComponentProps<CustomMixedRenderer> & { placeholderHeight?: number }) {
   const { onPreview, paddingX, onInlineImageLoaded } = useContext(HtmlContext)
 
   const url =
@@ -31,7 +35,8 @@ const ImageRenderer: CustomMixedRenderer = ({ tnode, style }) => {
   )
   const isMiniImage =
     !!imageSize && imageSize.width < 50 && imageSize.height < 50
-  const isMixedImage = tnode.contentModel === HTMLContentModel.mixed
+  const isMixedImage =
+    'contentModel' in tnode && tnode.contentModel === HTMLContentModel.mixed
   const nativeTextFlow = (tnode as any).styles?.nativeTextFlow
   const nativeStyle = StyleSheet.flatten(style as any) as {
     fontSize?: number
@@ -61,7 +66,6 @@ const ImageRenderer: CustomMixedRenderer = ({ tnode, style }) => {
           },
         ])
       : style
-  const imageStyle = miniImageStyle
 
   const handleLoad = (event: any) => {
     const { width, height } = event?.source || {}
@@ -76,14 +80,18 @@ const ImageRenderer: CustomMixedRenderer = ({ tnode, style }) => {
   if (url && isSvgURL(url))
     return (
       <StyledImage
-        style={imageStyle as any}
+        style={miniImageStyle as any}
         source={url}
         containerWidth={containerWidth}
-        placeholderSize={placeholderSize}
+        placeholderSize={placeholderSize ?? placeholderHeight}
         onLoad={handleLoad}
       />
     )
 
+  const imageStyle =
+    !imageSize && placeholderHeight !== undefined
+      ? [{ width: containerWidth, height: placeholderHeight }, style]
+      : miniImageStyle
   const image = (
     <StyledImage
       style={imageStyle as any}

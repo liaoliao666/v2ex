@@ -1,13 +1,13 @@
-import { load } from 'cheerio'
-import { useContext, useMemo } from 'react'
-import { View } from 'react-native'
 import { CustomBlockRenderer } from '@native-html/render'
+import { useContext } from 'react'
+import { View } from 'react-native'
 import YoutubePlayer, { YoutubeIframeProps } from 'react-native-youtube-iframe'
 
 import tw from '@/utils/tw'
 import { useScreenWidth } from '@/utils/useScreenWidth'
 
 import { HtmlContext } from './HtmlContext'
+import { getYoutubeVideoId } from './getYoutubeVideoId'
 
 const aspectRatio = 1.778523489932886
 
@@ -20,13 +20,7 @@ const IFrameRenderer: CustomBlockRenderer = ({ tnode }) => {
   const width = useScreenWidth() - paddingX
   const height = width / aspectRatio
 
-  const videoId = useMemo(() => {
-    const $ = load(tnode.domNode as unknown as string)
-    const src = $('iframe').attr('src')
-    return src?.includes('www.youtube.com')
-      ? src.match(/\/(\w+)$/)?.[1]
-      : undefined
-  }, [tnode.domNode])
+  const videoId = getYoutubeVideoId(tnode.attributes.src)
 
   if (!videoId) return null
 

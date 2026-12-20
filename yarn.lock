@@ -893,6 +893,11 @@
     "@babel/helper-string-parser" "^7.29.7"
     "@babel/helper-validator-identifier" "^7.29.7"
 
+"@bsky.app/react-native-uitextview@2.8.0":
+  version "2.8.0"
+  resolved "https://registry.npmjs.org/@bsky.app/react-native-uitextview/-/react-native-uitextview-2.8.0.tgz#de60aa3a8f1ac0ed457a9da903797e2f1461a665"
+  integrity sha512-Jf2YqG4I3e1y0ZB3kOXIyi05O4I8sgysNlFakS5lKWXFRqGRsjRejpFOzVaFd6shLBLRlamwxiaK++hWT2GhZA==
+
 "@egjs/hammerjs@^2.0.17":
   version "2.0.17"
   resolved "https://registry.npmjs.org/@egjs/hammerjs/-/hammerjs-2.0.17.tgz"
@@ -6135,11 +6140,6 @@ react-native-toast-message@^2.2.1:
   version "2.3.3"
   resolved "https://registry.npmjs.org/react-native-toast-message/-/react-native-toast-message-2.3.3.tgz"
   integrity sha512-4IIUHwUPvKHu4gjD0Vj2aGQzqPATiblL1ey8tOqsxOWRPGGu52iIbL8M/mCz4uyqecvPdIcMY38AfwRuUADfQQ==
-
-react-native-uitextview@2.7.1:
-  version "2.7.1"
-  resolved "https://registry.yarnpkg.com/react-native-uitextview/-/react-native-uitextview-2.7.1.tgz#071b4b525b7e46c3acead9243b74f1cd3e42dd3e"
-  integrity sha512-BT4agx2Gg/idbbqUyCudg/Ml0qB7ar0pwKImgSrzspPAaYNCz6fFh9zypF0GUMGUbGrrlq1PHtXHh1oTSXCYkg==
 
 react-native-web@^0.21.2:
   version "0.21.2"

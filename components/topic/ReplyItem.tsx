@@ -1,5 +1,6 @@
 import { useActionSheet } from '@expo/react-native-action-sheet'
 import { Feather } from '@expo/vector-icons'
+import { CustomMixedRenderer } from '@native-html/render'
 import { useRecyclingState } from '@shopify/flash-list'
 import { adjustHue, mix } from 'color2k'
 import { produce } from 'immer'
@@ -31,11 +32,21 @@ import { sleep } from '@/utils/sleep'
 import tw from '@/utils/tw'
 
 import Html from '../Html'
+import ImageRenderer from '../Html/ImageRenderer'
 import IconButton from '../IconButton'
 import StyledImage from '../StyledImage'
 import ProBadge from './ProBadge'
 
 const badgeStyle = tw`items-center justify-center px-[3px] py-px rounded-sm`
+
+const ReplyImage: CustomMixedRenderer = props => (
+  <ImageRenderer
+    key={props.tnode.attributes.src}
+    {...props}
+    placeholderHeight={24}
+  />
+)
+const replyRenderers = { img: ReplyImage }
 
 export default memo(ReplyItem)
 
@@ -229,6 +240,7 @@ function ReplyItem({
           })}
         >
           <Html
+            renderers={replyRenderers}
             source={{ html: reference.content }}
             contentWidth={
               contentWidth === undefined
@@ -487,6 +499,7 @@ function ReplyItem({
                   )}
                 {contentWidth !== undefined && (
                   <Html
+                    renderers={replyRenderers}
                     source={{ html: replyHtml }}
                     contentWidth={contentWidth}
                     inModalScreen={inModalScreen}

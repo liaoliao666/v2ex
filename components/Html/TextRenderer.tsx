@@ -1,3 +1,4 @@
+import { UITextView } from '@bsky.app/react-native-uitextview'
 import {
   getNativePropsForTNode,
   useInternalRenderer,
@@ -8,7 +9,6 @@ import type {
 } from '@native-html/render'
 import { useAtomValue } from 'jotai'
 import { Platform, Text } from 'react-native'
-import { UITextView } from 'react-native-uitextview'
 
 import { uiAtom } from '@/jotai/uiAtom'
 
