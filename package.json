@@ -5,7 +5,8 @@
   "scripts": {
     "test:replies": "node --test tests/replyThreads.test.cjs",
     "start": "expo start --offline",
-    "android": "adb -s emulator-5554 reverse tcp:7897 tcp:7897 && adb -s emulator-5554 shell settings put global http_proxy 127.0.0.1:7897 && REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1 expo run:android",
+    "preandroid": "adb start-server && node -e \"require('@expo/cli/build/src/run/android/resolveDevice').resolveDeviceAsync().then(({device}) => { if (device.type !== 'emulator') return; const adb = (...args) => require('node:child_process').execFileSync('adb', ['-s', device.pid, ...args]); adb('reverse', 'tcp:7897', 'tcp:7897'); adb('shell', 'settings', 'put', 'global', 'http_proxy', '127.0.0.1:7897') })\"",
+    "android": "node -e \"process.env.REACT_NATIVE_PACKAGER_HOSTNAME='127.0.0.1'; require('expo/bin/cli')\" expo run:android",
     "ios": "expo run:ios",
     "ios:sim": "EXPO_UNSTABLE_HEADLESS=1 REACT_NATIVE_PACKAGER_HOSTNAME=127.0.0.1 expo run:ios",
     "ios:start": "expo start --ios",
