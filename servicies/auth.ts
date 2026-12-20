@@ -1,5 +1,4 @@
 import { load } from 'cheerio'
-import { isArray } from 'lodash-es'
 import { router } from 'react-query-kit'
 
 import { deletedNamesAtom } from '@/jotai/deletedNamesAtom'
@@ -8,9 +7,14 @@ import { getCookie } from '@/utils/cookie'
 import { BizError, request } from '@/utils/request'
 import { paramsSerializer } from '@/utils/request/paramsSerializer'
 import { sleep } from '@/utils/sleep'
-import { getBaseURL } from '@/utils/url'
+import { detectTwoStepVerify } from '@/utils/twoStepVerify'
+import { getBaseURL, getOrigin } from '@/utils/url'
 
 import { isLogined } from './helper'
+
+function getResponseOrigin(response: { request?: unknown }) {
+  return getOrigin((response.request as any)?.responseURL)
+}
 
 export const authRouter = router(`auth`, {
   signout: router.mutation({
@@ -28,30 +32,50 @@ export const authRouter = router(`auth`, {
 
   signinInfo: router.query({
     fetcher: async (_, { signal }) => {
-      const { data } = await request.get(`/signin`, {
+      const response = await request.get(`/signin`, {
         responseType: 'text',
         signal,
       })
+      const { data } = response
       const $ = load(data)
 
-      const captcha = $('#captcha-image').attr('src')
+      const signinOrigin = getResponseOrigin(response) || getBaseURL()
+
+      const captchaSrc = $('#captcha-image').attr('src')
+      const captcha = captchaSrc
+        ? captchaSrc.startsWith('//')
+          ? `https:${captchaSrc}`
+          : captchaSrc.startsWith('http')
+          ? captchaSrc
+          : `${signinOrigin}${
+              captchaSrc.startsWith('/') ? '' : '/'
+            }${captchaSrc}`
+        : undefined
+
+      const once = $(
+        '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(4) > td:nth-child(2) > input[type=hidden]:nth-child(1)'
+      ).attr('value')
+      const username_hash = $(
+        '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(1) > td:nth-child(2) > input'
+      ).attr('name')
+      const password_hash = $(
+        '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(2) > td:nth-child(2) > input'
+      ).attr('name')
+      const code_hash = $(
+        '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(3) > td:nth-child(2) > input'
+      ).attr('name')
 
       return {
         is_limit: !captcha,
-        captcha: `${captcha}?now=${Date.now()}`,
-        once: $(
-          '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(4) > td:nth-child(2) > input[type=hidden]:nth-child(1)'
-        ).attr('value'),
-        username_hash: $(
-          '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(1) > td:nth-child(2) > input'
-        ).attr('name'),
-        password_hash: $(
-          '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(2) > td:nth-child(2) > input'
-        ).attr('name'),
-        code_hash: $(
-          '#Main > div.box > div.cell > form > table > tbody > tr:nth-child(3) > td:nth-child(2) > input'
-        ).attr('name'),
-        cookie: await getCookie(),
+        captcha: captcha
+          ? `${captcha}${captcha.includes('?') ? '&' : '?'}now=${Date.now()}`
+          : undefined,
+        signinOrigin,
+        once,
+        username_hash,
+        password_hash,
+        code_hash,
+        cookie: await getCookie(signinOrigin),
       }
     },
     gcTime: 0,
@@ -61,30 +85,40 @@ export const authRouter = router(`auth`, {
   signin: router.mutation({
     mutationFn: async ({
       username,
+      signinOrigin,
       ...args
     }: Record<string, any>): Promise<{
       '2fa'?: boolean
       once?: string
+      origin?: string
     }> => {
       if (await store.get(deletedNamesAtom)?.includes(username)) {
         await sleep(1000)
         return Promise.reject(new BizError('该帐号已注销'))
       }
 
-      const { data } = await request.post('/signin', paramsSerializer(args), {
-        headers: {
-          'content-type': 'application/x-www-form-urlencoded',
-          Referer: `${getBaseURL()}/signin`,
-          origin: getBaseURL(),
-        },
-      })
+      const authBase = signinOrigin || getBaseURL()
 
+      const response = await request.post(
+        `${authBase}/signin`,
+        paramsSerializer(args),
+        {
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            Referer: `${authBase}/signin`,
+            origin: authBase,
+          },
+        }
+      )
+      const { data } = response
       const $ = load(data)
 
-      if ($('#otp_code').length) {
+      const twoStep = detectTwoStepVerify($)
+      if (twoStep) {
         return {
           '2fa': true,
-          once: $("input[name='once']").attr('value'),
+          once: twoStep.once,
+          origin: getResponseOrigin(response) || authBase,
         }
       }
 
@@ -108,18 +142,23 @@ export const authRouter = router(`auth`, {
   }),
 
   twoStepSignin: router.mutation({
-    mutationFn: async (args: {
+    mutationFn: async ({
+      origin,
+      ...args
+    }: {
       code: string
       once: string
-    }): Promise<string> => {
-      const { headers, data } = await request.post(
-        '/2fa',
+      origin?: string
+    }): Promise<void> => {
+      const authBase = origin || getBaseURL()
+      const { data } = await request.post(
+        `${authBase}/2fa`,
         paramsSerializer(args),
         {
           headers: {
             'content-type': 'application/x-www-form-urlencoded',
-            Referer: `${getBaseURL()}/2fa`,
-            origin: getBaseURL(),
+            Referer: `${authBase}/2fa`,
+            origin: authBase,
           },
         }
       )
@@ -131,13 +170,9 @@ export const authRouter = router(`auth`, {
         .text()
         .trim()
 
-      if (isLogined($) && !problem) {
-        return isArray(headers['set-cookie'])
-          ? headers['set-cookie'].join(';')
-          : ''
+      if (!isLogined($) || problem) {
+        return Promise.reject(new Error(`${problem || '登录失败'}`))
       }
-
-      return Promise.reject(new Error(`${problem || '登录失败'}`))
     },
   }),
 })

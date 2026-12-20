@@ -47,6 +47,7 @@ import SettingScreen from '@/screens/SettingScreen'
 import SortTabsScreen from '@/screens/SortTabsScreen'
 import TopicBlockSettingsScreen from '@/screens/TopicBlockSettingsScreen'
 import TopicDetailScreen from '@/screens/TopicDetailScreen'
+import TwoStepVerifyScreen from '@/screens/TwoStepVerifyScreen'
 import WebSigninScreen from '@/screens/WebSigninScreen'
 import WebviewScreen from '@/screens/WebviewScreen'
 import WriteTopicScreen from '@/screens/WriteTopicScreen'
@@ -240,6 +241,8 @@ function StackNavigator() {
       />
 
       <Stack.Screen name="Login" component={LoginScreen} />
+
+      <Stack.Screen name="TwoStepVerify" component={TwoStepVerifyScreen} />
 
       <Stack.Screen name="WriteTopic" component={WriteTopicScreen} />
 

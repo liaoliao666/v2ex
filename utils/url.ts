@@ -55,6 +55,10 @@ export function getBaseURL() {
   return store.get(baseUrlAtom) || v2exURL
 }
 
+export function getOrigin(url?: string) {
+  return url?.match(/^https?:\/\/[^/]+/)?.[0]
+}
+
 export function isValidURL(url: string) {
   const urlPattern = new RegExp(
     '^(https?:\\/\\/)?' + // validate protocol
