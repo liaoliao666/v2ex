@@ -39,12 +39,11 @@ export function setCookie(cookies: string[] | string) {
   ]).catch(noop)
 }
 
-export async function getCookie(): Promise<string> {
+export async function getCookie(url = getBaseURL()): Promise<string> {
+  const cookieUrl = url.endsWith('/') ? url : `${url}/`
   return Object.entries(
-    ((await Promise.race([
-      CookieManager.get(getBaseURL()),
-      sleep(300),
-    ])) as any) || {}
+    ((await Promise.race([CookieManager.get(cookieUrl), sleep(300)])) as any) ||
+      {}
   )
     .map(([key, { value }]: any) => `${key}=${value}`)
     .join(';')

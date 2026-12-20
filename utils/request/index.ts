@@ -20,7 +20,8 @@ import {
   parseRecentTopics,
 } from '@/servicies/helper'
 
-import { getBaseURL, openURL } from '../url'
+import { TwoStepVerifyError, detectTwoStepVerify } from '../twoStepVerify'
+import { getBaseURL, getOrigin, openURL } from '../url'
 
 export class BizError extends Error {
   constructor(message: string) {
@@ -31,6 +32,8 @@ export class BizError extends Error {
 
 export const request = axios.create({
   baseURL: getBaseURL(),
+  timeout: 30000,
+  timeoutErrorMessage: '请求超时，请检查网络或代理设置',
 })
 
 request.interceptors.request.use(config => {
@@ -52,6 +55,20 @@ request.interceptors.response.use(
     }
 
     const $ = isString(data) ? load(data) : undefined
+
+    // handle two-step verification page
+    if ($ && !isAuthRequest(response.config.url)) {
+      const twoStep = detectTwoStepVerify($)
+      if (twoStep) {
+        const responseUrl = (response.request as any)?.responseURL as
+          | string
+          | undefined
+        throw new TwoStepVerifyError(
+          twoStep.once,
+          getOrigin(responseUrl) || getOrigin(getBaseURL())
+        )
+      }
+    }
 
     // handle html error
     if ($) {
@@ -88,6 +105,12 @@ request.interceptors.response.use(
     return Promise.reject(error)
   }
 )
+
+function isAuthRequest(url?: string) {
+  if (!url) return false
+  const pathname = url.replace(/^https?:\/\/[^/]+/, '').split(/[?#]/)[0]
+  return /(^|\/)(signin|2fa)$/.test(pathname)
+}
 
 async function handle503Error(error: any) {
   try {

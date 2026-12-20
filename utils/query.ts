@@ -15,11 +15,17 @@ import {
   getKey,
 } from 'react-query-kit'
 
+import { TwoStepVerifyError } from '@/utils/twoStepVerify'
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       gcTime: 1000 * 60 * 60 * 24, // 24 hours
-      retry: 2,
+      retry: (failureCount, error) => {
+        if (error instanceof TwoStepVerifyError) return false
+        if ((error as any)?.code === 'ECONNABORTED') return false
+        return failureCount < 2
+      },
       refetchOnWindowFocus: false,
       networkMode: 'offlineFirst',
     },

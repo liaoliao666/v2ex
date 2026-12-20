@@ -42,6 +42,10 @@ export type RootStackParamList = {
     onAtNames: (atNames: string) => void
   }
   Login: undefined
+  TwoStepVerify: {
+    once?: string
+    origin?: string
+  }
   TopicDetail: Partial<Topic> & { hightlightReplyNo?: number; id: number }
   RelatedReplies: {
     replyId: number
