@@ -461,54 +461,9 @@ function ReplyItem({
                   referenceChip(reference, index)
                 )}
             </View>
-            <View style={tw`flex-row items-center gap-2 pt-0.5`}>
-              {!(isSelf(reply.member.username) && !reply.thanks) && (
-                <ThankReply topicId={topicId} once={once} reply={reply} />
-              )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="回复这条评论"
-                hitSlop={8}
-                onPress={() => onReply(reply.member.username, reply.no)}
-              >
-                {({ pressed }) => (
-                  <IconButton
-                    pressed={pressed}
-                    color={colors.default}
-                    activeColor={colors.primary}
-                    size={15}
-                    icon={<Feather name="corner-up-left" />}
-                  />
-                )}
-              </Pressable>
-              <MoreButton
-                once={once}
-                reply={reply}
-                topicId={topicId}
-                isParsed={isParsed}
-                onToggleParsed={
-                  reply.parsed_content
-                    ? () => setIsParsed(!isParsed)
-                    : undefined
-                }
-                onShowConversation={
-                  reply.has_related_replies && !inModalScreen
-                    ? () =>
-                        navigation.navigate('RelatedReplies', {
-                          replyId: reply.id,
-                          topicId,
-                          onReply: (username, replyNo) => {
-                            navigation.goBack()
-                            sleep(300).then(() => onReply(username, replyNo))
-                          },
-                        })
-                    : undefined
-                }
-              />
-              <Text style={tw`${fontSize.small} text-[${colors.default}]`}>
-                #{reply.no}
-              </Text>
-            </View>
+            <Text style={tw`${fontSize.small} text-[${colors.default}]`}>
+              #{reply.no}
+            </Text>
           </View>
           {collapsed ? (
             <Text
@@ -563,6 +518,59 @@ function ReplyItem({
                   可能是无关内容
                 </Text>
               )}
+              <View style={tw`flex-row items-center gap-4 pt-3`}>
+                {!(isSelf(reply.member.username) && !reply.thanks) && (
+                  <ThankReply topicId={topicId} once={once} reply={reply} />
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="回复这条评论"
+                  hitSlop={8}
+                  style={tw`flex-row items-center`}
+                  onPress={() => onReply(reply.member.username, reply.no)}
+                >
+                  {({ pressed }) => (
+                    <Fragment>
+                      <IconButton
+                        pressed={pressed}
+                        color={colors.default}
+                        activeColor={colors.primary}
+                        size={15}
+                        icon={<Feather name="message-circle" />}
+                      />
+                      <Text
+                        style={tw`pl-1 ${fontSize.small} text-[${colors.default}]`}
+                      >
+                        回复
+                      </Text>
+                    </Fragment>
+                  )}
+                </Pressable>
+                <MoreButton
+                  once={once}
+                  reply={reply}
+                  topicId={topicId}
+                  isParsed={isParsed}
+                  onToggleParsed={
+                    reply.parsed_content
+                      ? () => setIsParsed(!isParsed)
+                      : undefined
+                  }
+                  onShowConversation={
+                    reply.has_related_replies && !inModalScreen
+                      ? () =>
+                          navigation.navigate('RelatedReplies', {
+                            replyId: reply.id,
+                            topicId,
+                            onReply: (username, replyNo) => {
+                              navigation.goBack()
+                              sleep(300).then(() => onReply(username, replyNo))
+                            },
+                          })
+                      : undefined
+                  }
+                />
+              </View>
             </>
           )}
         </View>
@@ -651,7 +659,7 @@ function ThankReply({
                 : `text-[${colors.default}]`
             )}
           >
-            {reply.thanks || ''}
+            {reply.thanks || '感谢'}
           </Text>
         </Fragment>
       )}
@@ -684,6 +692,7 @@ function MoreButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="更多回复操作"
+      style={tw`ml-auto`}
       hitSlop={8}
       onPress={() => {
         const parsedLabel = isParsed ? '显示原始回复' : '隐藏原始回复'
